@@ -1,0 +1,180 @@
+import { useState } from 'react'
+import { useAppStore } from '../store/useAppStore'
+import { generateQuizQuestion } from '../lib/gemini'
+import { CheckCircle, XCircle, RefreshCw, Zap, Loader } from 'lucide-react'
+
+const TOPICS = ['IPL Records', 'Indian Cricket', 'World Cup', 'Player Careers', 'Cricket Rules', 'Ball Types', 'Umpire Signals', 'Stadium Facts', 'Cricket History', 'Current Season']
+const DIFFICULTIES = ['Easy', 'Medium', 'Hard'] as const
+
+interface Question { question: string; options: string[]; correct: number; explanation: string }
+
+export default function Quiz() {
+  const { quizScore, quizStreak, incrementQuizScore, incrementStreak, resetStreak, accentColor, isDark, addNotification, user } = useAppStore()
+  const [difficulty, setDifficulty] = useState<'Easy' | 'Medium' | 'Hard'>('Medium')
+  const [topic, setTopic] = useState('IPL Records')
+  const [question, setQuestion] = useState<Question | null>(null)
+  const [selected, setSelected] = useState<number | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [answered, setAnswered] = useState(0)
+  const [correct, setCorrect] = useState(0)
+
+  const fetchQuestion = async () => {
+    setLoading(true); setError(''); setQuestion(null); setSelected(null)
+    try {
+      const q = await generateQuizQuestion(difficulty, topic)
+      setQuestion(q)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to generate question. Check VITE_GEMINI_API_KEY.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleAnswer = (i: number) => {
+    if (selected !== null || !question) return
+    setSelected(i)
+    setAnswered(a => a + 1)
+    if (i === question.correct) {
+      setCorrect(c => c + 1)
+      incrementStreak()
+      incrementQuizScore()
+      addNotification({ title: '✅ Correct!', message: `+10 points! Streak: ${quizStreak + 1}🔥`, type: 'achievement' })
+    } else {
+      resetStreak()
+    }
+  }
+
+  const pts = { Easy: 5, Medium: 10, Hard: 20 }
+  const accuracy = answered > 0 ? Math.round((correct / answered) * 100) : 0
+
+  return (
+    <div className="space-y-4 animate-fade-in max-w-2xl mx-auto">
+      {/* Stats bar */}
+      <div className="grid grid-cols-4 gap-3">
+        {[
+          { label: 'Score', value: quizScore, icon: '🏆' },
+          { label: 'Streak', value: `${quizStreak}🔥`, icon: '⚡' },
+          { label: 'Accuracy', value: `${accuracy}%`, icon: '🎯' },
+          { label: 'Answered', value: answered, icon: '📝' },
+        ].map(s => (
+          <div key={s.label} className="glass rounded-2xl p-3 text-center" style={{ border: `1px solid ${accentColor}22` }}>
+            <div className="text-lg">{s.icon}</div>
+            <div className="text-sm font-black" style={{ color: accentColor }}>{s.value}</div>
+            <div className="text-xs text-gray-500">{s.label}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Config */}
+      <div className="glass rounded-2xl p-4" style={{ border: `1px solid ${accentColor}22` }}>
+        <div className="grid grid-cols-2 gap-3 mb-3">
+          <div>
+            <label className="text-xs text-gray-400 mb-1.5 block">Difficulty</label>
+            <div className="flex gap-1">
+              {DIFFICULTIES.map(d => (
+                <button key={d} onClick={() => setDifficulty(d)}
+                  className="flex-1 py-2 rounded-xl text-xs font-semibold transition-all"
+                  style={difficulty === d ? { background: accentColor, color: '#050A14' } : { background: `${accentColor}11`, color: isDark ? '#9CA3AF' : '#6B7280' }}>
+                  {d}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="text-xs text-gray-400 mb-1.5 block">Topic</label>
+            <select value={topic} onChange={e => setTopic(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl text-xs appearance-none"
+              style={{ background: `${accentColor}11`, border: `1px solid ${accentColor}22`, color: isDark ? '#E8F4F8' : '#1A202C' }}>
+              {TOPICS.map(t => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </div>
+        </div>
+        <button onClick={fetchQuestion} disabled={loading}
+          className="w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 btn-press disabled:opacity-50"
+          style={{ background: `linear-gradient(135deg, ${accentColor}, #3B82F6)`, color: '#050A14' }}>
+          {loading ? <><Loader size={16} className="animate-spin" />Generating question...</> : <><Zap size={16} />Generate Question with Gemini</>}
+        </button>
+        <div className="mt-2 flex items-center justify-center gap-1.5 text-xs text-gray-500">
+          <span className="w-2 h-2 rounded-full animate-pulse" style={{ background: accentColor }} />
+          Every question is uniquely generated by Gemini AI — never repeated
+        </div>
+      </div>
+
+      {error && (
+        <div className="glass rounded-2xl p-4 text-sm text-red-400" style={{ border: '1px solid #EF444433' }}>
+          ❌ {error}
+        </div>
+      )}
+
+      {/* Question card */}
+      {question && (
+        <div className="glass rounded-2xl p-5 animate-bounce-in" style={{ border: `1px solid ${accentColor}33` }}>
+          <div className="flex items-center justify-between mb-4">
+            <span className="text-xs px-2 py-1 rounded-full font-semibold"
+              style={{ background: difficulty === 'Easy' ? '#10B98122' : difficulty === 'Medium' ? '#F9731622' : '#EF444422',
+                color: difficulty === 'Easy' ? '#10B981' : difficulty === 'Medium' ? '#F97316' : '#EF4444' }}>
+              {difficulty} · {topic}
+            </span>
+            <span className="text-xs px-2 py-1 rounded-full font-bold" style={{ background: `${accentColor}22`, color: accentColor }}>
+              +{pts[difficulty]} pts
+            </span>
+          </div>
+
+          <h3 className="text-base font-bold mb-4 leading-snug" style={{ color: isDark ? '#E8F4F8' : '#1A202C' }}>
+            {question.question}
+          </h3>
+
+          <div className="space-y-2.5">
+            {question.options.map((opt, i) => {
+              const isCorrect = i === question.correct
+              const isSelected = i === selected
+              const showResult = selected !== null
+              let bg = `${accentColor}08`, border = `${accentColor}11`, color = isDark ? '#9CA3AF' : '#6B7280'
+              if (showResult && isCorrect) { bg = '#10B98122'; border = '#10B98166'; color = '#10B981' }
+              if (showResult && isSelected && !isCorrect) { bg = '#EF444422'; border = '#EF444466'; color = '#EF4444' }
+              if (!showResult) { bg = `${accentColor}08`; border = `${accentColor}22`; color = isDark ? '#D1E8F0' : '#2D3748' }
+              return (
+                <button key={i} onClick={() => handleAnswer(i)} disabled={selected !== null}
+                  className="w-full text-left px-4 py-3 rounded-xl text-sm transition-all btn-press flex items-center gap-3 disabled:cursor-default"
+                  style={{ background: bg, border: `1px solid ${border}`, color }}>
+                  <span className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0"
+                    style={{ background: showResult && isCorrect ? '#10B981' : showResult && isSelected && !isCorrect ? '#EF4444' : `${accentColor}22`, color: showResult && (isCorrect || (isSelected && !isCorrect)) ? '#fff' : accentColor }}>
+                    {String.fromCharCode(65 + i)}
+                  </span>
+                  {opt}
+                  {showResult && isCorrect && <CheckCircle size={16} className="ml-auto text-green-400 flex-shrink-0" />}
+                  {showResult && isSelected && !isCorrect && <XCircle size={16} className="ml-auto text-red-400 flex-shrink-0" />}
+                </button>
+              )
+            })}
+          </div>
+
+          {selected !== null && (
+            <div className="mt-4 animate-slide-up">
+              <div className="p-3 rounded-xl text-sm mb-3" style={{ background: selected === question.correct ? '#10B98111' : '#EF444411', color: selected === question.correct ? '#10B981' : '#EF4444' }}>
+                {selected === question.correct ? `✅ Correct! ${quizStreak}🔥 streak` : `❌ Wrong. The answer is "${question.options[question.correct]}"`}
+              </div>
+              <div className="p-3 rounded-xl text-xs" style={{ background: `${accentColor}0D`, color: isDark ? '#A0AEC0' : '#4A5568', border: `1px solid ${accentColor}11` }}>
+                <span style={{ color: accentColor }}>💡 Explanation: </span>{question.explanation}
+              </div>
+              <button onClick={fetchQuestion}
+                className="w-full mt-3 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 btn-press"
+                style={{ background: `${accentColor}22`, color: accentColor }}>
+                <RefreshCw size={14} />Next Question
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!question && !loading && !error && (
+        <div className="text-center py-8 text-gray-500">
+          <div className="text-4xl mb-3">🎯</div>
+          <p className="text-sm">Hit "Generate Question" to start</p>
+          <p className="text-xs mt-1 text-gray-600">Questions are dynamically created by Gemini AI</p>
+        </div>
+      )}
+    </div>
+  )
+}
